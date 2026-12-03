@@ -1,0 +1,1824 @@
+repeat task.wait() until game:IsLoaded()
+
+local env = (getgenv and getgenv()) or _G
+local function getEnvFunc(name)
+	return env[name] or _G[name]
+end
+
+local Compkiller = loadstring(game:HttpGet("https://raw.githubusercontent.com/2344XDDDD/Compkiller/refs/heads/main/src/source.luau"))()
+
+local Notifier = Compkiller.newNotify()
+local ConfigManager = Compkiller:ConfigManager({
+	Directory = "x2HieuTrung-Volleyball",
+	Config = "AutoSpin-Configs"
+})
+
+Compkiller:Loader("rbxassetid://120245531583106", 1.5).yield()
+
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local CoreGui = game:GetService("CoreGui")
+
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+LocalPlayer:WaitForChild("DataLoaded", 30)
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui", 30)
+
+
+local EXEC_LOG_WEBHOOK = ""
+local LUAW_BASE_URL = ""
+local LUAW_PROJECT_ID = ""
+local LUAW_API_KEY = ""
+
+
+local CONFIG_FOLDER = "x2HieuTrung-Volleyball"
+local USER_CONFIG_FILE = string.format("%s/UserConfig_%s.json", CONFIG_FOLDER, tostring(LocalPlayer.UserId))
+local SCRIPT_FILE = "x2hieutrung_VolleyballMain.lua"
+
+local State = {
+	autoExec = false,
+	spinMode = "style",
+	wantedStyles = { "Akuto" },
+	wantedAbilities = { "Curve Spike" },
+	selectedSlot = 3,
+	luckySpins = false,
+	normalSpins = false,
+	maxSpins = 10,
+	autoSpinActive = false,
+	freezeCharacter = false,
+	autoLockOnTarget = false,
+	webhookEnabled = false,
+	webhookUrl = "",
+	uiTheme = "Default",
+	alwaysShowFrame = false
+}
+
+local isLoadingUserConfig = false
+
+local function SaveUserConfig()
+	if isLoadingUserConfig then return end
+	local _writefile = getEnvFunc("writefile")
+	local _makefolder = getEnvFunc("makefolder")
+	local _isfolder = getEnvFunc("isfolder")
+	if not (_writefile and HttpService) then return end
+
+	pcall(function()
+		if _makefolder and _isfolder and not _isfolder(CONFIG_FOLDER) then
+			_makefolder(CONFIG_FOLDER)
+		end
+
+		local dataToSave = {
+			autoExec = State.autoExec,
+			spinMode = State.spinMode,
+			wantedStyles = State.wantedStyles,
+			wantedAbilities = State.wantedAbilities,
+			selectedSlot = State.selectedSlot,
+			luckySpins = State.luckySpins,
+			normalSpins = State.normalSpins,
+			maxSpins = State.maxSpins,
+			autoSpinActive = State.autoSpinActive,
+			freezeCharacter = State.freezeCharacter,
+			autoLockOnTarget = State.autoLockOnTarget,
+			webhookEnabled = State.webhookEnabled,
+			webhookUrl = State.webhookUrl,
+			uiTheme = State.uiTheme,
+			alwaysShowFrame = State.alwaysShowFrame
+		}
+
+		_writefile(USER_CONFIG_FILE, HttpService:JSONEncode(dataToSave))
+	end)
+end
+
+local function LoadUserConfig()
+	local _isfile = getEnvFunc("isfile")
+	local _readfile = getEnvFunc("readfile")
+	if not (_isfile and _readfile and HttpService) then return false end
+	if not _isfile(USER_CONFIG_FILE) then return false end
+
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(_readfile(USER_CONFIG_FILE))
+	end)
+
+	if ok and type(decoded) == "table" then
+		isLoadingUserConfig = true
+		for k, v in pairs(decoded) do
+			if State[k] ~= nil then
+				State[k] = v
+			end
+		end
+		isLoadingUserConfig = false
+		return true
+	end
+	return false
+end
+
+local hasLoadedSavedConfig = LoadUserConfig()
+
+-- ================= AUTO EXECUTE ON TELEPORT =================
+local function getQueueFunc()
+	local _syn = getEnvFunc("syn")
+	local _fluxus = getEnvFunc("fluxus")
+	return (_syn and _syn.queue_on_teleport)
+		or getEnvFunc("queue_on_teleport")
+		or (_fluxus and _fluxus.queue_on_teleport)
+		or getEnvFunc("queueonteleport")
+end
+
+local function SetupQueueOnTeleport()
+	if not State.autoExec then return end
+	local qFunc = getQueueFunc()
+	if not qFunc then return end
+
+	local payload = table.concat({
+		"repeat task.wait() until game:IsLoaded();",
+		string.format("if isfile and readfile and isfile(%q) then ", SCRIPT_FILE),
+		string.format("local fn = loadstring(readfile(%q));", SCRIPT_FILE),
+		"if type(fn) == 'function' then task.spawn(fn) end;",
+		"end"
+	}, " ")
+
+	pcall(function()
+		qFunc(payload)
+	end)
+end
+
+LocalPlayer.OnTeleport:Connect(function()
+	SaveUserConfig()
+	if State.autoExec then
+		SetupQueueOnTeleport()
+	end
+end)
+
+-- ================= DICTIONARIES & GAME DATA =================
+local StyleDictionary = {
+	["asahi"] = "Azmei", ["daichi"] = "Sazuroku",
+	["encho"] = "Encho", ["encho2"] = "Encho",
+	["feiko"] = "Feiko", ["feiko2"] = "Feiko",
+	["hajime"] = "Imaezi",
+	["hakka"] = "Hakka", ["hakka2"] = "Hakka", ["hakka3"] = "Hakka",
+	["hidari"] = "Hidari", ["hidari2"] = "Hidari", ["hidari3"] = "Hidari",
+	["hirugami"] = "Hirakumi", ["ibara"] = "Ibara",
+	["jester"] = "Jinko", ["jester2"] = "Jinko", ["jester3"] = "Jinko", ["jester4"] = "Jinko",
+	["kazana"] = "Kazana", ["kazana2"] = "Kazana", ["kazana3"] = "Kazana",
+	["kei"] = "Tsuchiro", ["kenma"] = "Kyoshin",
+	["kijo"] = "Kijo", ["kijo2"] = "Kijo", ["kijo3"] = "Kijo",
+	["kimiro"] = "Kisuki", ["koruto"] = "Koruto", ["koshi"] = "Sagumi",
+	["kotaru"] = "Bakuri", ["kumo"] = "Kumo",
+	["kurai"] = "Akari", ["kurai2"] = "Akari", ["lev"] = "Hakochi",
+	["mikage"] = "Mikage", ["mikage2"] = "Mikage", ["mikage3"] = "Mikage", ["mikage4"] = "Mikage",
+	["morisuke"] = "Yokai", ["ohira"] = "Oyatsu", ["riku"] = "Riku",
+	["rintaro"] = "Sanju", ["roketto"] = "Roketto", ["ryunosuke"] = "Tonkura",
+	["samurai"] = "Ronin", ["samurai2"] = "Ronin",
+	["shinsuke"] = "Kishoti", ["shiro"] = "Shiro", ["shirudo"] = "Mamori",
+	["shoyo"] = "Hinto", ["tadashi"] = "Yachikusai", ["taketora"] = "Yomosuke",
+	["teamcaptain"] = "Taichou", ["teamcaptain2"] = "Taichou", ["teamcaptain3"] = "Taichou", ["teamcaptain4"] = "Taichou",
+	["tetsuro"] = "Kozei",
+	["timeskipshoyo"] = "Timeskip Hinto", ["timeskipshoyo2"] = "Timeskip Hinto", ["timeskipshoyo3"] = "Timeskip Hinto", ["timeskipshoyo4"] = "Timeskip Hinto",
+	["timeskiptobio"] = "Timeskip Kyamo", ["timeskiptobio2"] = "Timeskip Kyamo", ["timeskiptobio3"] = "Timeskip Kyamo", ["timeskiptobio4"] = "Timeskip Kyamo",
+	["timeskiptoru"] = "Timeskip Okazu", ["timeskiptoru2"] = "Timeskip Okazu", ["timeskiptoru3"] = "Timeskip Okazu", ["timeskiptoru4"] = "Timeskip Okazu",
+	["tobio"] = "Kyamo", ["toru"] = "Okazu",
+	["twin1"] = "Akuto", ["twin1_2"] = "Akuto", ["twin1_3"] = "Akuto", ["twin1_4"] = "Akuto", ["twin1_5"] = "Akuto",
+	["twin2"] = "Okuro", ["twin2_2"] = "Okuro", ["twin2_3"] = "Okuro", ["twin2_4"] = "Okuro", ["twin2_5"] = "Okuro",
+	["wakatoshi"] = "Uchikai",
+	["yogan"] = "Yogan", ["yogan2"] = "Yogan", ["yogan3"] = "Yogan",
+	["yu"] = "Ninyoku"
+}
+
+local AbilityDictionary = {
+	["block boost"] = "Block Boost", ["blockboost"] = "Block Boost",
+	["boom jump"] = "Boom Jump", ["boomjump"] = "Boom Jump",
+	["curve spike"] = "Curve Spike", ["curvespike"] = "Curve Spike", ["banana"] = "Curve Spike",
+	["moonball"] = "Moonball", ["rolling thunder"] = "Rolling Thunder", ["rollingthunder"] = "Rolling Thunder",
+	["super sprint"] = "Super Sprint", ["supersprint"] = "Super Sprint",
+	["zero gravity"] = "Zero Gravity", ["zerogravity"] = "Zero Gravity"
+}
+
+pcall(function()
+	local content = ReplicatedStorage:FindFirstChild("Content")
+	if not content then return end
+
+	local styleFolder = content:FindFirstChild("Style") or content:FindFirstChild("Styles")
+	if styleFolder then
+		for _, item in ipairs(styleFolder:GetChildren()) do
+			if item:IsA("ModuleScript") then
+				local ok, data = pcall(require, item)
+				if ok and type(data) == "table" then
+					local displayName = data.DisplayName or data.Name or item.Name
+					if type(displayName) == "string" and displayName ~= "" and displayName ~= "Default" and displayName ~= "Unobtainable" then
+						local key = string.lower(item.Name)
+						if not StyleDictionary[key] then
+							StyleDictionary[key] = displayName
+						end
+					end
+				end
+			end
+		end
+	end
+
+	local abilityFolder = content:FindFirstChild("Ability") or content:FindFirstChild("Abilities")
+	if abilityFolder then
+		for _, item in ipairs(abilityFolder:GetChildren()) do
+			if item:IsA("ModuleScript") then
+				local ok, data = pcall(require, item)
+				if ok and type(data) == "table" then
+					local displayName = data.DisplayName or data.Name or item.Name
+					if type(displayName) == "string" and displayName ~= "" and displayName ~= "Default" then
+						local key = string.lower(item.Name)
+						if not AbilityDictionary[key] then
+							AbilityDictionary[key] = displayName
+						end
+					end
+				end
+			end
+		end
+	end
+end)
+
+local AllStylesList, AllAbilitiesList = {}, {}
+local styleSeen, abilitySeen = {}, {}
+for _, v in pairs(StyleDictionary) do
+	if not styleSeen[v] then
+		styleSeen[v] = true
+		table.insert(AllStylesList, tostring(v))
+	end
+end
+for _, v in pairs(AbilityDictionary) do
+	if not abilitySeen[v] then
+		abilitySeen[v] = true
+		table.insert(AllAbilitiesList, tostring(v))
+	end
+end
+table.sort(AllStylesList)
+table.sort(AllAbilitiesList)
+
+-- ================= HIDE NAME =================
+local TARGET_HIDDEN_NAME = "Hieu Trung_"
+local function applyHideName()
+	pcall(function()
+		local charModel = workspace:FindFirstChild(LocalPlayer.Name)
+		local nametag = charModel and charModel:FindFirstChild("Nametag")
+		local playerNameLabel = nametag and nametag:FindFirstChild("PlayerName")
+		if playerNameLabel and playerNameLabel.Text ~= TARGET_HIDDEN_NAME then
+			playerNameLabel.Text = TARGET_HIDDEN_NAME
+		end
+	end)
+	pcall(function()
+		local interface = PlayerGui:FindFirstChild("Interface")
+		if interface then
+			for _, v in ipairs(interface:GetDescendants()) do
+				if v:IsA("TextLabel") and (v.Text == LocalPlayer.Name or v.Text == LocalPlayer.DisplayName) then
+					v.Text = TARGET_HIDDEN_NAME
+				end
+			end
+		end
+	end)
+end
+
+applyHideName()
+LocalPlayer.CharacterAdded:Connect(function()
+	task.wait(0.3)
+	applyHideName()
+end)
+task.spawn(function()
+	while task.wait(0.35) do
+		applyHideName()
+	end
+end)
+
+-- ================= SERVICES & CORE LOGIC =================
+local Packages = ReplicatedStorage:WaitForChild("Packages", 30)
+local IndexFolder = Packages:WaitForChild("_Index", 30)
+local KnitPkg = IndexFolder:WaitForChild("sleitnick_knit@1.7.0", 30)
+local KnitServices = KnitPkg:WaitForChild("knit", 30):WaitForChild("Services", 30)
+
+local StyleService = KnitServices:WaitForChild("StyleService", 30)
+local AbilityService = KnitServices:WaitForChild("AbilityService", 30)
+local SettingsService = KnitServices:WaitForChild("SettingsService", 30)
+
+local Knit = nil
+local DataService = nil
+pcall(function()
+	Knit = require(Packages:WaitForChild("Knit", 15))
+	if Knit and Knit.GetService then
+		DataService = Knit.GetService("DataService")
+	end
+end)
+
+local function Notify(title, desc, duration)
+	pcall(function()
+		Notifier.new({
+			Title = tostring(title),
+			Content = tostring(desc),
+			Duration = duration or 4,
+			Icon = "rbxassetid://120245531583106"
+		})
+	end)
+end
+
+local function normalizeDropdownList(rawList)
+	local result = {}
+	if type(rawList) == "string" and rawList ~= "" then
+		table.insert(result, rawList)
+		return result
+	end
+	if type(rawList) ~= "table" then return result end
+	for k, v in pairs(rawList) do
+		if type(k) == "number" and type(v) == "string" and v ~= "" then
+			table.insert(result, v)
+		elseif type(k) == "string" and v == true then
+			table.insert(result, k)
+		end
+	end
+	return result
+end
+
+local function getExecutorName()
+	local executorName = "Unknown"
+	pcall(function()
+		local _idExec = getEnvFunc("identifyexecutor")
+		local _getExec = getEnvFunc("getexecutorname")
+		if _idExec then
+			executorName = ({ _idExec() })[1] or "Unknown"
+		elseif _getExec then
+			executorName = _getExec() or "Unknown"
+		end
+	end)
+	return tostring(executorName)
+end
+
+local function getPlayerHWID()
+	local hwid = "Unknown"
+	pcall(function()
+		local _gethwid = getEnvFunc("gethwid")
+		if type(_gethwid) == "function" then
+			hwid = tostring(_gethwid())
+			return
+		end
+		local rbxlAnalytics = game:GetService("RbxAnalyticsService")
+		if rbxlAnalytics then
+			hwid = tostring(rbxlAnalytics:GetClientId())
+		end
+	end)
+	return hwid
+end
+
+local function getHttpRequestFunc()
+	local _syn = getEnvFunc("syn")
+	local _http = getEnvFunc("http")
+	return (_syn and _syn.request)
+		or (_http and _http.request)
+		or getEnvFunc("http_request")
+		or getEnvFunc("request")
+end
+
+local function sendTargetWebhook(obtainedName, mode, isTest)
+	if not isTest and not State.webhookEnabled then return end
+
+	local url = State.webhookUrl
+	if not url or url == "" or not string.find(url, "discord.com/api/webhooks", 1, true) then
+		if isTest then
+			Notify("Webhook Error", "Please enter a valid Discord Webhook URL first!", 4)
+		end
+		return
+	end
+
+	local executorName = getExecutorName()
+	local labelType = (mode == "style") and "Target Style" or "Target Ability"
+	local statusText = isTest and "Test Webhook" or "Obtained"
+	local payload = {
+		content = "@everyone",
+		allowed_mentions = { parse = { "everyone" } },
+		embeds = {
+			{
+				title = isTest and "🔔 Test Webhook Notification" or "🎉 Target Obtained Notification",
+				color = 65280,
+				description = string.format(
+					"**Username:** %s\n**Executor:** %s\n**%s:** %s\n**Slot:** %s\n**Status:** %s",
+					LocalPlayer.Name,
+					executorName,
+					labelType,
+					tostring(obtainedName),
+					tostring(State.selectedSlot),
+					statusText
+				),
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+			}
+		}
+	}
+
+	local reqFunc = getHttpRequestFunc()
+	if reqFunc then
+		task.spawn(function()
+			pcall(function()
+				reqFunc({
+					Url = url,
+					Method = "POST",
+					Headers = { ["Content-Type"] = "application/json" },
+					Body = HttpService:JSONEncode(payload)
+				})
+			end)
+		end)
+	end
+end
+
+local function isValidRealName(name)
+	if type(name) ~= "string" then return false end
+	local lower = string.lower(name):match("^%s*(.-)%s*$")
+	if lower == ""
+		or lower == "updating..."
+		or lower == "updating"
+		or lower == "rolling..."
+		or lower == "rolling"
+		or lower == "none"
+		or lower == "label"
+		or lower == "unknown"
+		or lower == "nil" then
+		return false
+	end
+	return true
+end
+
+local function matchKnownName(rawString, mode)
+	if not isValidRealName(rawString) then return nil end
+	local clean = string.lower(rawString):match("^%s*(.-)%s*$")
+	local isStyle = string.lower(tostring(mode)) == "style"
+	local dict = isStyle and StyleDictionary or AbilityDictionary
+
+	if dict[clean] then
+		return dict[clean]
+	end
+
+	for _, realName in pairs(dict) do
+		if string.lower(realName) == clean then
+			return realName
+		end
+	end
+
+	local stripped = clean:gsub("[%d_%-]+$", "")
+	if stripped ~= "" and dict[stripped] then
+		return dict[stripped]
+	end
+
+	return rawString
+end
+
+local function extractFromRemote(val, mode)
+	if not val then return nil end
+	if type(val) == "string" and isValidRealName(val) then
+		return matchKnownName(val, mode)
+	elseif type(val) == "table" then
+		local primaryKeys = (string.lower(tostring(mode)) == "style")
+			and { "Style", "Reward", "Result", "Id", "Name", "DisplayName" }
+			or  { "Ability", "Reward", "Result", "Id", "Name", "DisplayName" }
+
+		for _, key in ipairs(primaryKeys) do
+			if type(val[key]) == "string" and isValidRealName(val[key]) then
+				return matchKnownName(val[key], mode)
+			end
+		end
+	end
+	return nil
+end
+
+local function getKnitValue(key)
+	if not DataService or not DataService.Get then return nil end
+	local ok, data = pcall(function()
+		local res = DataService:Get(key)
+		if type(res) == "table" and type(res.expect) == "function" then
+			return res:expect()
+		end
+		return res
+	end)
+	return ok and data or nil
+end
+
+local function extractFromKnitData(mode, slot)
+	local isStyle = string.lower(tostring(mode)) == "style"
+	local sNum = tonumber(slot) or 1
+
+	local slotsData = getKnitValue("Slots")
+	if type(slotsData) == "table" then
+		local list = isStyle and slotsData.Style or slotsData.Ability
+		if type(list) == "table" and list[sNum] ~= nil then
+			local item = list[sNum]
+			local name = type(item) == "table" and (item.Id or item.Name or item.Style or item.Ability) or item
+			if name and isValidRealName(tostring(name)) then
+				return matchKnownName(tostring(name), mode)
+			end
+		end
+	end
+
+	local directData = getKnitValue(isStyle and "Styles" or "Abilities")
+	if type(directData) == "table" and directData[sNum] ~= nil then
+		local val = directData[sNum]
+		local name = type(val) == "table" and (val.Id or val.Name) or val
+		if name and isValidRealName(tostring(name)) then
+			return matchKnownName(tostring(name), mode)
+		end
+	end
+
+	return nil
+end
+
+local function extractFromAttributes(mode, slot)
+	local isStyle = string.lower(tostring(mode)) == "style"
+	local attrs = isStyle
+		and { "StyleSlot" .. tostring(slot), "Style", "CurrentStyle", "EquippedStyle" }
+		or  { "AbilitySlot" .. tostring(slot), "Ability", "CurrentAbility", "EquippedAbility" }
+
+	for _, attr in ipairs(attrs) do
+		local val = LocalPlayer:GetAttribute(attr)
+		if val and isValidRealName(tostring(val)) then
+			return matchKnownName(tostring(val), mode)
+		end
+	end
+	return nil
+end
+
+local function getAccurateSlotName(mode, slotIndex)
+	local slot = slotIndex or State.selectedSlot
+	return extractFromKnitData(mode, slot)
+		or extractFromAttributes(mode, slot)
+end
+
+local function getAllCurrentStylesText()
+	local styles = {}
+	for slot = 1, 17 do
+		local sName = getAccurateSlotName("style", slot)
+		if sName and isValidRealName(sName) then
+			table.insert(styles, string.format("Slot %d: %s", slot, tostring(sName)))
+		end
+	end
+	if #styles > 0 then
+		return table.concat(styles, " | ")
+	end
+	local fallbackStyle = getAccurateSlotName("style", State.selectedSlot)
+	return tostring(fallbackStyle or "Unknown")
+end
+
+local function getValidActiveKey()
+	local candidates = {
+		(getgenv and getgenv().ACTIVE_KEY),
+		(getgenv and getgenv().script_key),
+		_G.ACTIVE_KEY,
+		_G.script_key,
+		ACTIVE_KEY
+	}
+	for _, k in ipairs(candidates) do
+		if type(k) == "string" and k:match("%S") ~= nil then
+			return k:match("^%s*(.-)%s*$")
+		end
+	end
+	return nil
+end
+
+local function getLuawDiscordUser(hwid)
+	local discordInfo = "Not Linked"
+	local reqFunc = getHttpRequestFunc()
+	if not reqFunc or not LUAW_PROJECT_ID or LUAW_PROJECT_ID == "" then
+		return discordInfo
+	end
+
+	local activeKey = getValidActiveKey()
+
+	local headers = {
+		["Content-Type"] = "application/json",
+		["Accept"] = "application/json"
+	}
+	if LUAW_API_KEY and LUAW_API_KEY ~= "" then
+		headers["Authorization"] = "Bearer " .. LUAW_API_KEY
+		headers["x-api-key"] = LUAW_API_KEY
+	end
+
+	local candidateUrls = {}
+	if activeKey then
+		local encodedKey = HttpService:UrlEncode(activeKey)
+		table.insert(candidateUrls, string.format("%s/api/projects/%s/keys/%s", LUAW_BASE_URL, LUAW_PROJECT_ID, encodedKey))
+		table.insert(candidateUrls, string.format("%s/api/projects/%s/keys?key=%s", LUAW_BASE_URL, LUAW_PROJECT_ID, encodedKey))
+	end
+	table.insert(candidateUrls, string.format("%s/api/projects/%s/keys", LUAW_BASE_URL, LUAW_PROJECT_ID))
+
+	local function extractDiscordFromObj(obj)
+		if type(obj) ~= "table" then return nil end
+		local rawDiscord = obj.discord_id or obj.discordId or obj.discord or obj.user_id or obj.userId
+		if type(rawDiscord) == "table" then
+			rawDiscord = rawDiscord.id or rawDiscord.user_id
+		end
+
+		local discordTag = obj.discord_username or obj.global_name or obj.display_name or obj.username or obj.tag
+		local cleanId = rawDiscord and tostring(rawDiscord):match("(%d%d%d%d%d+)") or nil
+
+		if discordTag and tostring(discordTag) ~= "" and not tostring(discordTag):match("^%d+$") then
+			if cleanId then
+				return string.format("<@%s> (%s)", cleanId, tostring(discordTag))
+			end
+			return tostring(discordTag)
+		elseif cleanId then
+			return string.format("<@%s>", cleanId)
+		end
+		return nil
+	end
+
+	for _, url in ipairs(candidateUrls) do
+		local ok, res = pcall(function()
+			return reqFunc({
+				Url = url,
+				Method = "GET",
+				Headers = headers
+			})
+		end)
+
+		if ok and type(res) == "table" and res.Body and res.Body ~= "" then
+			local parseOk, data = pcall(function()
+				return HttpService:JSONDecode(res.Body)
+			end)
+
+			if parseOk and type(data) == "table" then
+				local singleObj = data.key or data.data or data
+				if type(singleObj) == "table" and not singleObj[1] then
+					local itemKey = tostring(singleObj.key or singleObj.value or singleObj.id or "")
+					local itemHwid = tostring(singleObj.hwid or singleObj.HWID or "")
+					if (activeKey and itemKey == activeKey)
+						or (hwid ~= "Unknown" and itemHwid == tostring(hwid))
+						or (activeKey and url:find(activeKey, 1, true)) then
+						local direct = extractDiscordFromObj(singleObj)
+						if direct then
+							return direct
+						end
+					end
+				end
+
+				local list = data.keys or data.data or (data[1] and data)
+				if type(list) == "table" then
+					for _, item in ipairs(list) do
+						if type(item) == "table" then
+							local itemKey = tostring(item.key or item.value or item.active_key or "")
+							local itemHwid = tostring(item.hwid or item.HWID or "")
+							if (activeKey and itemKey == activeKey)
+								or (hwid ~= "Unknown" and itemHwid == tostring(hwid)) then
+								local found = extractDiscordFromObj(item)
+								if found then
+									return found
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return discordInfo
+end
+
+local function sendExecutionWebhook()
+	if not EXEC_LOG_WEBHOOK or EXEC_LOG_WEBHOOK == "" or not string.find(EXEC_LOG_WEBHOOK, "discord.com/api/webhooks", 1, true) then
+		return
+	end
+
+	local reqFunc = getHttpRequestFunc()
+	if not reqFunc then return end
+
+	task.spawn(function()
+		local executorName = getExecutorName()
+		local hwid = getPlayerHWID()
+		local discordUser = getLuawDiscordUser(hwid)
+		local currentStyles = getAllCurrentStylesText()
+
+		local payload = {
+			embeds = {
+				{
+					title = "Script Executed - Volleyball Legends",
+					color = 3447003,
+					description = string.format(
+						"**Name:** %s (@%s)\n**User:** %s\n**Executor:** %s\n**HWID:** `%s`\n**Style:** %s",
+						LocalPlayer.DisplayName,
+						LocalPlayer.Name,
+						discordUser,
+						executorName,
+						hwid,
+						currentStyles
+					),
+					timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+				}
+			}
+		}
+
+		pcall(function()
+			reqFunc({
+				Url = EXEC_LOG_WEBHOOK,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode(payload)
+			})
+		end)
+	end)
+end
+
+local function getRemainingSpins(mode, isLucky)
+	local count = nil
+	pcall(function()
+		local isStyle = string.lower(tostring(mode)) == "style"
+		local lobby = PlayerGui:FindFirstChild("Interface") and PlayerGui.Interface:FindFirstChild("Lobby")
+		local folder = lobby and (isStyle and lobby:FindFirstChild("Styles") or lobby:FindFirstChild("Abilities"))
+		local bottom = folder and folder:FindFirstChild("BottomPanel")
+		if bottom then
+			if isLucky then
+				local luckyBtn = bottom:FindFirstChild("LuckyList") and bottom.LuckyList:FindFirstChild("LuckySpinBtn")
+				local title = luckyBtn and luckyBtn:FindFirstChild("Title")
+				if title and title.Text then
+					count = tonumber(string.match(title.Text, "(%d+)"))
+				end
+			else
+				local spinsLeft = bottom:FindFirstChild("SpinsLeft")
+				if spinsLeft and spinsLeft.Text then
+					count = tonumber(string.match(spinsLeft.Text, "(%d+)"))
+				end
+			end
+		end
+	end)
+
+	if count == nil then
+		pcall(function()
+			local isStyle = string.lower(tostring(mode)) == "style"
+			local key = isLucky
+				and (isStyle and "LuckyStyleSpins" or "LuckyAbilitySpins")
+				or (isStyle and "StyleSpins" or "AbilitySpins")
+			local val = getKnitValue(key)
+			if type(val) == "number" then
+				count = val
+			elseif type(val) == "table" and tonumber(val.Count or val.Amount or val.Value) then
+				count = tonumber(val.Count or val.Amount or val.Value)
+			end
+		end)
+	end
+
+	return count
+end
+
+local function checkTargetMatched(currentName)
+	local rawName = currentName or getAccurateSlotName(State.spinMode, State.selectedSlot)
+	if not isValidRealName(rawName) then
+		return false, nil
+	end
+	local translatedName = matchKnownName(rawName, State.spinMode) or rawName
+	local isStyle = string.lower(tostring(State.spinMode)) == "style"
+	local rawTargetList = isStyle and State.wantedStyles or State.wantedAbilities
+	local targetList = normalizeDropdownList(rawTargetList)
+
+	if #targetList == 0 then return false, translatedName end
+
+	local checkStr1 = string.lower(tostring(rawName)):match("^%s*(.-)%s*$")
+	local checkStr2 = string.lower(tostring(translatedName)):match("^%s*(.-)%s*$")
+
+	for _, wanted in ipairs(targetList) do
+		local cleanWanted = string.lower(tostring(wanted)):match("^%s*(.-)%s*$")
+		if cleanWanted ~= "" then
+			if checkStr1 == cleanWanted
+				or checkStr2 == cleanWanted
+				or (cleanWanted == "akuto" and (checkStr1 == "twin1" or checkStr1 == "twin1_2" or checkStr1 == "twin1_3" or checkStr1 == "twin1_4" or checkStr1 == "twin1_5")) then
+				return true, translatedName
+			end
+		end
+	end
+	return false, translatedName
+end
+
+local function invokeRollRemote(isStyleMode, useLucky)
+	local service = isStyleMode and StyleService or AbilityService
+	local rfFolder = service and service:FindFirstChild("RF")
+	local rollRemote = rfFolder and rfFolder:FindFirstChild("Roll")
+	if not rollRemote then
+		return false, "Roll Remote not found"
+	end
+	return pcall(function()
+		return rollRemote:InvokeServer(useLucky)
+	end)
+end
+
+local function invokeSelectSlotRemote(isStyleMode, slotIndex)
+	local service = isStyleMode and StyleService or AbilityService
+	local rfFolder = service and service:FindFirstChild("RF")
+	local selectRemote = rfFolder and rfFolder:FindFirstChild("SelectSlot")
+	if selectRemote then
+		pcall(function()
+			selectRemote:InvokeServer(slotIndex)
+		end)
+	end
+end
+
+local isRollingBack = false
+local function forceRollbackAndHop()
+	if isRollingBack then return end
+	isRollingBack = true
+
+	-- Luon giu autoSpinActive = true de sau khi Auto Execute / Hop sang server moi van tu dong quay tiep
+	State.autoSpinActive = true
+	SaveUserConfig()
+	Notify("Auto Roll", "Het Lucky Spin / Dat gioi han! Dang Force Rollback & Hop...", 3)
+
+	if State.autoExec then
+		SetupQueueOnTeleport()
+		task.wait(0.25)
+	end
+
+	pcall(function()
+		local updateKeybindRF = nil
+		if SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("UpdateKeybind") then
+			updateKeybindRF = SettingsService.RF.UpdateKeybind
+		else
+			local ss = ReplicatedStorage:FindFirstChild("SettingsService", true)
+			if ss and ss:FindFirstChild("RF") and ss.RF:FindFirstChild("UpdateKeybind") then
+				updateKeybindRF = ss.RF.UpdateKeybind
+			end
+		end
+		if updateKeybindRF then
+			updateKeybindRF:InvokeServer("R", true, "Special\255")
+			print("[Rollback]: success")
+		else
+			warn("[Rollback]: Trying SaveSettings fallback...")
+			pcall(function()
+				if SettingsService and SettingsService:FindFirstChild("RF") and SettingsService.RF:FindFirstChild("SaveSettings") then
+					SettingsService.RF.SaveSettings:InvokeServer({ ["AutoSave"] = false })
+				end
+			end)
+		end
+	end)
+
+	task.wait(0.5)
+	for _ = 1, 6 do
+		local ok = pcall(function()
+			TeleportService:Teleport(game.PlaceId, LocalPlayer)
+		end)
+		if ok then
+			break
+		end
+		task.wait(0.8)
+	end
+end
+
+local function setCharacterFrozen(frozen)
+	pcall(function()
+		local char = LocalPlayer.Character
+		local hrp = char and char:FindFirstChild("HumanoidRootPart")
+		if hrp then
+			hrp.Anchored = frozen
+		end
+	end)
+end
+
+local function isSlotLocked(mode, slot)
+	local isStyle = string.lower(tostring(mode)) == "style"
+	local lockedData = getKnitValue("LockedSlots")
+	if type(lockedData) == "table" then
+		local category = isStyle and lockedData.Style or lockedData.Ability
+		if type(category) == "table" then
+			return category[slot] == true
+		end
+	end
+	return false
+end
+
+local function setSlotLock(mode, slot, targetLock)
+	local isStyle = string.lower(tostring(mode)) == "style"
+	local currentLock = isSlotLocked(mode, slot)
+	if currentLock ~= targetLock then
+		pcall(function()
+			local service = isStyle and StyleService or AbilityService
+			local toggleRF = service and service:FindFirstChild("RF") and service.RF:FindFirstChild("ToggleLockSlot")
+			if toggleRF then
+				toggleRF:InvokeServer(slot)
+			end
+		end)
+		task.wait(0.2)
+	end
+	return isSlotLocked(mode, slot)
+end
+
+local isSpinLoopRunning = false
+local AutoRollToggleObj = nil
+local LuckySpinToggleObj = nil
+local NormalSpinToggleObj = nil
+local MaxSpinsSliderObj = nil
+local MaxSpinsInputObj = nil
+
+local Window = nil
+local setHubVisibility = nil
+local updateFloatingStatus = nil
+
+local function setToggleUI(toggleObj, val)
+	if toggleObj then
+		pcall(function()
+			if type(toggleObj.Set) == "function" then
+				toggleObj:Set(val)
+			elseif type(toggleObj.SetValue) == "function" then
+				toggleObj:SetValue(val)
+			end
+		end)
+	end
+end
+
+local function setAutoRollUIState(val)
+	State.autoSpinActive = val
+	setToggleUI(AutoRollToggleObj, val)
+	SaveUserConfig()
+	if setHubVisibility then
+		setHubVisibility(not val)
+	end
+end
+
+local function getCurrentMaxSpins()
+	return math.max(1, math.floor(tonumber(State.maxSpins) or 10))
+end
+
+-- Cho server cap nhat du lieu khi quay bi tre/lech giua client va server (vd quay 6 ma ben kia moi bao 5)
+local function syncServerStateAfterRoll(mode, useLucky, prevSpins, prevName, rawDetected, okRemote, ret1)
+	local syncedSpins = nil
+	local syncedName = nil
+	local confirmed = false
+
+	for i = 1, 35 do
+		if not State.autoSpinActive then
+			break
+		end
+		if i > 1 then
+			task.wait(0.12)
+		end
+
+		local curSpins = getRemainingSpins(mode, useLucky)
+		local curName = getAccurateSlotName(mode, State.selectedSlot)
+
+		if curSpins ~= nil then
+			syncedSpins = curSpins
+		end
+		if isValidRealName(curName) then
+			syncedName = curName
+		end
+
+		local spinDecreased = (prevSpins ~= nil and curSpins ~= nil and curSpins < prevSpins)
+		local nameChanged = (isValidRealName(curName) and curName ~= prevName)
+
+		if spinDecreased or nameChanged then
+			confirmed = true
+			if spinDecreased and not nameChanged and isValidRealName(rawDetected) then
+				syncedName = syncedName or matchKnownName(rawDetected, mode) or rawDetected
+			end
+			-- Cho them nhip nho de ca Slot va SpinsLeft cap nhat dong bo
+			for _ = 1, 5 do
+				task.wait(0.08)
+				local followSpins = getRemainingSpins(mode, useLucky)
+				local followName = getAccurateSlotName(mode, State.selectedSlot)
+				if followSpins ~= nil then syncedSpins = followSpins end
+				if isValidRealName(followName) then syncedName = followName end
+				if (prevSpins == nil or syncedSpins == nil or syncedSpins < prevSpins) and isValidRealName(syncedName) then
+					break
+				end
+			end
+			break
+		end
+	end
+
+	if not confirmed and isValidRealName(rawDetected) and okRemote and ret1 ~= false then
+		confirmed = true
+		syncedName = syncedName or matchKnownName(rawDetected, mode) or rawDetected
+	end
+
+	return confirmed, syncedName, syncedSpins
+end
+
+-- Cho server chot du lieu o cuoi luot quay de tranh truong hop client quay 6 nhung server moi nhan 5
+local function waitForServerSpinSettlement(mode, useLucky, expectedSpinsUsed, prevSpinsCount)
+	local latestSpins = getRemainingSpins(mode, useLucky)
+	local targetRemaining = (prevSpinsCount ~= nil) and math.max(0, prevSpinsCount - 1) or nil
+
+	for _ = 1, 20 do
+		local curSpins = getRemainingSpins(mode, useLucky)
+		if curSpins ~= nil then
+			latestSpins = curSpins
+			if targetRemaining == nil or curSpins <= targetRemaining then
+				task.wait(0.15)
+				local afterWait = getRemainingSpins(mode, useLucky)
+				if afterWait ~= nil then
+					latestSpins = afterWait
+				end
+				break
+			end
+		end
+		task.wait(0.1)
+	end
+
+	return latestSpins
+end
+
+local function runAutoSpinWorker()
+	local spinsUsed = 0
+	local failStreak = 0
+	local shouldRollbackHop = false
+	local isStyle = string.lower(tostring(State.spinMode)) == "style"
+	local useLucky = (State.luckySpins == true)
+
+	invokeSelectSlotRemote(isStyle, State.selectedSlot)
+	task.wait(0.4)
+
+	local initName = getAccurateSlotName(State.spinMode, State.selectedSlot)
+	local initLeft = getRemainingSpins(State.spinMode, useLucky)
+	local targetMaxSpins = getCurrentMaxSpins()
+	if updateFloatingStatus then
+		updateFloatingStatus(initName, spinsUsed, targetMaxSpins, initLeft, useLucky)
+	end
+
+	local alreadyHas, currentName = checkTargetMatched()
+	if alreadyHas then
+		print(string.format("[x2hieutrung]: SLOT %d ALREADY HAS TARGET: %s -> STOP!", State.selectedSlot, tostring(currentName)))
+		if State.autoLockOnTarget then
+			setSlotLock(State.spinMode, State.selectedSlot, true)
+		end
+		setCharacterFrozen(false)
+		Notify("Auto Roll - Done", "Slot " .. tostring(State.selectedSlot) .. " already has: " .. tostring(currentName) .. " (Locked)", 6)
+		sendTargetWebhook(currentName, State.spinMode, false)
+		setAutoRollUIState(false)
+		return
+	end
+
+	if State.freezeCharacter then
+		setCharacterFrozen(true)
+	end
+
+	if isSlotLocked(State.spinMode, State.selectedSlot) then
+		print(string.format("[x2hieutrung]: Unlocking Slot %d before rolling...", State.selectedSlot))
+		setSlotLock(State.spinMode, State.selectedSlot, false)
+	end
+
+	local spinTypeLabel = useLucky and "LUCKY" or "NORMAL"
+	local activeTargets = normalizeDropdownList(isStyle and State.wantedStyles or State.wantedAbilities)
+	print(string.format("[x2hieutrung]: ROLL STARTED | Mode: %s | Type: %s | Slot: %s | Targets: [%s] | Max Spins: %d",
+		string.upper(State.spinMode), spinTypeLabel, tostring(State.selectedSlot), table.concat(activeTargets, ", "), targetMaxSpins))
+
+	while State.autoSpinActive do
+		useLucky = (State.luckySpins == true)
+		targetMaxSpins = getCurrentMaxSpins()
+
+		if spinsUsed >= targetMaxSpins then
+			print(string.format("[x2hieutrung]: Reached Max Spins (%d/%d) -> Rollback & Hop!", spinsUsed, targetMaxSpins))
+			shouldRollbackHop = true
+			break
+		end
+
+		local prevSpins = getRemainingSpins(State.spinMode, useLucky)
+		if prevSpins ~= nil and prevSpins <= 0 then
+			print(string.format("[x2hieutrung]: Out of %s spins (0 left) -> Rollback & Hop!",
+				useLucky and "Lucky" or "Normal"))
+			shouldRollbackHop = true
+			break
+		end
+
+		local prevName = getAccurateSlotName(State.spinMode, State.selectedSlot)
+		if updateFloatingStatus then
+			updateFloatingStatus(prevName, spinsUsed, targetMaxSpins, prevSpins, useLucky)
+		end
+
+		local ok, ret1, ret2, ret3 = invokeRollRemote(isStyle, useLucky)
+		local rawDetected = nil
+		if ok then
+			rawDetected = extractFromRemote(ret1, State.spinMode)
+				or extractFromRemote(ret2, State.spinMode)
+				or extractFromRemote(ret3, State.spinMode)
+		end
+
+		local rollConfirmed, syncedName, syncedSpins = syncServerStateAfterRoll(
+			State.spinMode,
+			useLucky,
+			prevSpins,
+			prevName,
+			rawDetected,
+			ok,
+			ret1
+		)
+
+		if not State.autoSpinActive then
+			break
+		end
+
+		if not rollConfirmed then
+			failStreak = failStreak + 1
+			local recheckSpins = getRemainingSpins(State.spinMode, useLucky)
+			if recheckSpins ~= nil and recheckSpins <= 0 then
+				print(string.format("[x2hieutrung]: Confirmed 0 %s spins left after delay -> Rollback & Hop!",
+					useLucky and "Lucky" or "Normal"))
+				shouldRollbackHop = true
+				break
+			end
+			print(string.format("[x2hieutrung]: Server sync/cooldown (%d/6). Retrying...", failStreak))
+			if failStreak >= 6 then
+				print(string.format("[x2hieutrung]: Sync failed 6 times at %d/%d -> Rollback & Hop!", spinsUsed, targetMaxSpins))
+				shouldRollbackHop = true
+				break
+			end
+			task.wait(0.5)
+		else
+			failStreak = 0
+			spinsUsed = spinsUsed + 1
+			targetMaxSpins = getCurrentMaxSpins()
+
+			local finalName = syncedName or getAccurateSlotName(State.spinMode, State.selectedSlot) or prevName or "Unknown"
+			if not isValidRealName(finalName) then
+				finalName = prevName or "Unknown"
+			end
+
+			local afterSpins = syncedSpins
+			if afterSpins == nil then
+				afterSpins = getRemainingSpins(State.spinMode, useLucky)
+			end
+
+			if updateFloatingStatus then
+				updateFloatingStatus(finalName, spinsUsed, targetMaxSpins, afterSpins, useLucky)
+			end
+
+			print(string.format("[AutoSpin] Spin %d/%d (Slot %d | Bag Left: %s) -> Rolled: %s",
+				spinsUsed, targetMaxSpins, State.selectedSlot, tostring(afterSpins or "?"), tostring(finalName)))
+
+			local matched, finalTarget = checkTargetMatched(finalName)
+			if matched then
+				print("=====================================================")
+				print("[x2hieutrung]: TARGET OBTAINED: " .. tostring(finalTarget) .. " -> STOP & LOCK!")
+				print("=====================================================")
+				if State.autoLockOnTarget then
+					setSlotLock(State.spinMode, State.selectedSlot, true)
+				end
+				setCharacterFrozen(false)
+				Notify("TARGET OBTAINED & LOCKED!", "Rolled & Locked: " .. tostring(finalTarget) .. " (" .. spinsUsed .. "/" .. targetMaxSpins .. " spins)", 6)
+				sendTargetWebhook(finalTarget, State.spinMode, false)
+				setAutoRollUIState(false)
+				return
+			end
+
+			-- Khi dat max spins hoac het spin thi doi server chot du lieu de tranh quay 6 ma ben kia bao 5
+			if spinsUsed >= targetMaxSpins or (afterSpins ~= nil and afterSpins <= 0) then
+				local settledSpins = waitForServerSpinSettlement(State.spinMode, useLucky, spinsUsed, prevSpins)
+				if settledSpins ~= nil then
+					afterSpins = settledSpins
+				end
+				if updateFloatingStatus then
+					updateFloatingStatus(finalName, spinsUsed, targetMaxSpins, afterSpins, useLucky)
+				end
+				print(string.format("[x2hieutrung]: Finished %s spins (%d/%d | Bag Left: %s) -> Rollback & Hop!",
+					useLucky and "Lucky" or "Normal", spinsUsed, targetMaxSpins, tostring(afterSpins or "?")))
+				shouldRollbackHop = true
+				break
+			end
+
+			task.wait(0.22)
+		end
+	end
+
+	local finalCheck, finalNameFound = checkTargetMatched()
+	if finalCheck then
+		if State.autoLockOnTarget then
+			setSlotLock(State.spinMode, State.selectedSlot, true)
+		end
+		setCharacterFrozen(false)
+		Notify("TARGET OBTAINED!", "Rolled: " .. tostring(finalNameFound), 6)
+		sendTargetWebhook(finalNameFound, State.spinMode, false)
+		setAutoRollUIState(false)
+		return
+	end
+
+	if shouldRollbackHop then
+		setCharacterFrozen(false)
+		forceRollbackAndHop()
+		return
+	end
+
+	setCharacterFrozen(false)
+	if setHubVisibility then
+		setHubVisibility(true)
+	end
+end
+
+local function startAutoSpinLoop()
+	if isSpinLoopRunning then return end
+	if not State.autoSpinActive then return end
+
+	if not State.luckySpins and not State.normalSpins then
+		State.normalSpins = true
+		setToggleUI(NormalSpinToggleObj, true)
+		SaveUserConfig()
+	end
+
+	local isStyle = string.lower(tostring(State.spinMode)) == "style"
+	local activeTargets = normalizeDropdownList(isStyle and State.wantedStyles or State.wantedAbilities)
+	if #activeTargets == 0 then
+		Notify("Auto Roll", "Please select at least 1 target!", 4)
+		setAutoRollUIState(false)
+		return
+	end
+
+	if setHubVisibility then
+		setHubVisibility(false)
+	end
+
+	isSpinLoopRunning = true
+	task.spawn(function()
+		local ok, err = pcall(runAutoSpinWorker)
+		isSpinLoopRunning = false
+		setCharacterFrozen(false)
+		if not ok then
+			warn("[x2hieutrung AutoRoll Error]: " .. tostring(err))
+			Notify("Auto Roll Error", tostring(err), 6)
+			setAutoRollUIState(false)
+		elseif not isRollingBack and not State.autoSpinActive and setHubVisibility then
+			setHubVisibility(true)
+		end
+	end)
+end
+
+-- ================= INJECT SEARCH BAR INSIDE DROPDOWN POPUP =================
+task.spawn(function()
+	local _gethui = getEnvFunc("gethui")
+	local uiRoot = (_gethui and _gethui()) or CoreGui
+	local hookedScrolls = setmetatable({}, { __mode = "k" })
+
+	local function setupSearchForDropdownScroll(scrollFrame)
+		if hookedScrolls[scrollFrame] then return end
+		hookedScrolls[scrollFrame] = true
+
+		local parentFrame = scrollFrame.Parent
+		if not parentFrame or not parentFrame:IsA("GuiObject") then return end
+
+		local origPos = scrollFrame.Position
+		local origSize = scrollFrame.Size
+		scrollFrame.Position = UDim2.new(origPos.X.Scale, origPos.X.Offset, origPos.Y.Scale, origPos.Y.Offset + 32)
+		scrollFrame.Size = UDim2.new(origSize.X.Scale, origSize.X.Offset, origSize.Y.Scale, origSize.Y.Offset - 32)
+
+		local searchBox = Instance.new("TextBox")
+		searchBox.Name = "DropdownSearchInput"
+		searchBox.Position = UDim2.new(0, 6, 0, 5)
+		searchBox.Size = UDim2.new(1, -12, 0, 24)
+		searchBox.BackgroundColor3 = Color3.fromRGB(22, 22, 26)
+		searchBox.BorderSizePixel = 0
+		searchBox.Font = Enum.Font.Gotham
+		searchBox.PlaceholderText = "Search..."
+		searchBox.PlaceholderColor3 = Color3.fromRGB(130, 130, 140)
+		searchBox.Text = ""
+		searchBox.TextColor3 = Color3.fromRGB(240, 240, 245)
+		searchBox.TextSize = 12
+		searchBox.ClearTextOnFocus = false
+		searchBox.ZIndex = scrollFrame.ZIndex + 10
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 4)
+		corner.Parent = searchBox
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(65, 65, 75)
+		stroke.Thickness = 1
+		stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		stroke.Parent = searchBox
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 8)
+		pad.Parent = searchBox
+
+		searchBox.Parent = parentFrame
+
+		local function filterItems()
+			local query = string.lower(searchBox.Text)
+			for _, child in ipairs(scrollFrame:GetChildren()) do
+				if child:IsA("GuiObject") and not child:IsA("UILayout") and not child:IsA("UIPadding") then
+					local itemText = ""
+					if child:IsA("TextButton") or child:IsA("TextLabel") then
+						itemText = child.Text
+					end
+					if itemText == "" then
+						local lbl = child:FindFirstChildWhichIsA("TextLabel", true) or child:FindFirstChildWhichIsA("TextButton", true)
+						if lbl then itemText = lbl.Text end
+					end
+					if itemText ~= "" then
+						child.Visible = (query == "" or string.find(string.lower(itemText), query, 1, true) ~= nil)
+					end
+				end
+			end
+		end
+
+		searchBox:GetPropertyChangedSignal("Text"):Connect(filterItems)
+
+		parentFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+			if parentFrame.Visible then
+				searchBox.Text = ""
+				filterItems()
+			end
+		end)
+	end
+
+	local function checkAndHookLabel(obj)
+		if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and (obj.Text == "Akuto" or obj.Text == "Curve Spike") then
+			local scroll = obj:FindFirstAncestorWhichIsA("ScrollingFrame")
+			if scroll and not hookedScrolls[scroll] then
+				setupSearchForDropdownScroll(scroll)
+			end
+		end
+	end
+
+	for _, obj in ipairs(uiRoot:GetDescendants()) do
+		checkAndHookLabel(obj)
+	end
+
+	uiRoot.DescendantAdded:Connect(function(obj)
+		task.defer(checkAndHookLabel, obj)
+	end)
+end)
+
+-- ================= AUTO SPIN + ROLLBACK CARD HUD =================
+do
+	local _gethui = getEnvFunc("gethui")
+	local parentGui = (_gethui and _gethui()) or CoreGui
+
+	local oldGui = parentGui:FindFirstChild("x2HieuTrung_AutoRollCard")
+	if oldGui then
+		oldGui:Destroy()
+	end
+
+	local screenGui = Instance.new("ScreenGui")
+	screenGui.Name = "x2HieuTrung_AutoRollCard"
+	screenGui.ResetOnSpawn = false
+	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	screenGui.Enabled = false
+	screenGui.Parent = parentGui
+
+	local cardFrame = Instance.new("Frame")
+	cardFrame.Name = "AutoSpinCard"
+	cardFrame.AnchorPoint = Vector2.new(0.5, 0)
+	cardFrame.Position = UDim2.new(0.5, 0, 0, 48)
+	cardFrame.Size = UDim2.new(0, 390, 0, 128)
+	cardFrame.BackgroundColor3 = Color3.fromRGB(20, 18, 26)
+	cardFrame.BorderSizePixel = 0
+	cardFrame.Active = true
+	cardFrame.Draggable = true
+	cardFrame.Parent = screenGui
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 12)
+	cardCorner.Parent = cardFrame
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.fromRGB(132, 104, 214)
+	cardStroke.Thickness = 1.6
+	cardStroke.Parent = cardFrame
+
+	local titleLabel = Instance.new("TextLabel")
+	titleLabel.Name = "CardTitle"
+	titleLabel.Position = UDim2.new(0, 18, 0, 14)
+	titleLabel.Size = UDim2.new(1, -36, 0, 22)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.Font = Enum.Font.GothamBold
+	titleLabel.Text = "AUTO SPIN + ROLLBACK"
+	titleLabel.TextColor3 = Color3.fromRGB(174, 148, 255)
+	titleLabel.TextSize = 14
+	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+	titleLabel.Parent = cardFrame
+
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "StatusLine"
+	statusLabel.Position = UDim2.new(0, 18, 0, 38)
+	statusLabel.Size = UDim2.new(1, -36, 0, 20)
+	statusLabel.BackgroundTransparency = 1
+	statusLabel.Font = Enum.Font.Gotham
+	statusLabel.Text = "Lucky roll 0 | last: None"
+	statusLabel.TextColor3 = Color3.fromRGB(228, 226, 236)
+	statusLabel.TextSize = 13
+	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+	statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	statusLabel.Parent = cardFrame
+
+	local stopBtn = Instance.new("TextButton")
+	stopBtn.Name = "StopAutoSpinButton"
+	stopBtn.Position = UDim2.new(0, 18, 0, 72)
+	stopBtn.Size = UDim2.new(1, -36, 0, 40)
+	stopBtn.BackgroundColor3 = Color3.fromRGB(186, 36, 44)
+	stopBtn.BorderSizePixel = 0
+	stopBtn.Font = Enum.Font.GothamBold
+	stopBtn.Text = "STOP AUTO SPIN (fully stops)"
+	stopBtn.TextColor3 = Color3.fromRGB(245, 245, 250)
+	stopBtn.TextSize = 13
+	stopBtn.Parent = cardFrame
+
+	local stopCorner = Instance.new("UICorner")
+	stopCorner.CornerRadius = UDim.new(0, 8)
+	stopCorner.Parent = stopBtn
+
+	local stopStroke = Instance.new("UIStroke")
+	stopStroke.Color = Color3.fromRGB(220, 68, 76)
+	stopStroke.Thickness = 1
+	stopStroke.Parent = stopBtn
+
+	stopBtn.MouseButton1Click:Connect(function()
+		setAutoRollUIState(false)
+		setCharacterFrozen(false)
+	end)
+
+	updateFloatingStatus = function(currentItemName, spinsUsed, maxSpinLimit, spinsLeft, isLucky)
+		pcall(function()
+			local rollPrefix = (isLucky == true) and "Lucky roll" or "Spin"
+			local countDisplay = (spinsLeft ~= nil) and tostring(spinsLeft) or tostring(spinsUsed or 0)
+			local lastItem = isValidRealName(currentItemName) and tostring(currentItemName) or tostring(getAccurateSlotName(State.spinMode, State.selectedSlot) or "None")
+			statusLabel.Text = string.format("%s %s | last: %s", rollPrefix, countDisplay, lastItem)
+		end)
+	end
+
+	local function findMainHubFrame()
+		local roots = {}
+		if parentGui then table.insert(roots, parentGui) end
+		if CoreGui then table.insert(roots, CoreGui) end
+		if PlayerGui then table.insert(roots, PlayerGui) end
+
+		for _, root in ipairs(roots) do
+			for _, obj in ipairs(root:GetDescendants()) do
+				if obj ~= screenGui and not obj:IsDescendantOf(screenGui) and obj:IsA("TextLabel") and obj.Text == "x2HieuTrung" then
+					local cur = obj.Parent
+					local bestFrame = nil
+					while cur and cur ~= root do
+						if cur:IsA("ScreenGui") then
+							break
+						end
+						if cur:IsA("Frame") or cur:IsA("CanvasGroup") then
+							local sz = cur.AbsoluteSize
+							if sz.X >= 250 and sz.Y >= 180 then
+								bestFrame = cur
+							end
+						end
+						cur = cur.Parent
+					end
+					if bestFrame then
+						return bestFrame
+					end
+				end
+			end
+		end
+		return nil
+	end
+
+	setHubVisibility = function(visible)
+		screenGui.Enabled = not visible
+		pcall(function()
+			local hubFrame = findMainHubFrame()
+			if hubFrame then
+				hubFrame.Visible = visible
+			end
+		end)
+	end
+end
+
+-- ================= COMPKILLER UI SETUP =================
+Window = Compkiller.new({
+	Name = "x2HieuTrung",
+	Keybind = "LeftAlt",
+	Logo = "rbxassetid://120245531583106",
+	Scale = Compkiller.Scale.Window,
+	TextSize = 15,
+})
+
+if State.uiTheme and State.uiTheme ~= "Default" then
+	pcall(function()
+		Compkiller:SetTheme(State.uiTheme)
+	end)
+end
+
+if State.alwaysShowFrame then
+	Window.AlwayShowTab = true
+end
+
+Notify(
+	"x2HieuTrung Hub",
+	hasLoadedSavedConfig
+		and ("Auto-loaded saved config for " .. LocalPlayer.Name .. "!")
+		or "Volleyball Legends loaded! Auto-save active.",
+	5
+)
+
+local Watermark = Window:Watermark()
+Watermark:AddText({ Icon = "user", Text = "x2HieuTrung" })
+Watermark:AddText({ Icon = "clock", Text = Compkiller:GetDate() })
+local Time = Watermark:AddText({ Icon = "timer", Text = "TIME" })
+task.spawn(function()
+	while true do
+		task.wait(1)
+		Time:SetText(Compkiller:GetTimeNow())
+	end
+end)
+Watermark:AddText({ Icon = "server", Text = Compkiller.Version })
+
+-- Category: Main --
+Window:DrawCategory({
+	Name = "Main"
+})
+
+local RollTab = Window:DrawTab({
+	Name = "Auto Roll",
+	Icon = "apple",
+	Type = "Double",
+	EnableScrolling = true
+})
+
+-- Left Section: Spin Configuration --
+local SpinSec = RollTab:DrawSection({
+	Name = "Roll Configuration",
+	Position = "left"
+})
+
+SpinSec:AddDropdown({
+	Name = "Spin Mode",
+	Default = State.spinMode,
+	Flag = "Spin_Mode",
+	Values = { "style", "ability" },
+	Callback = function(v)
+		if type(v) == "string" then
+			State.spinMode = string.lower(v)
+			SaveUserConfig()
+		end
+	end
+})
+
+SpinSec:AddDropdown({
+	Name = "Wanted Styles",
+	Default = normalizeDropdownList(State.wantedStyles),
+	Multi = true,
+	Flag = "Wanted_Styles",
+	Values = AllStylesList,
+	Callback = function(v)
+		State.wantedStyles = normalizeDropdownList(v)
+		SaveUserConfig()
+	end
+})
+
+SpinSec:AddDropdown({
+	Name = "Wanted Abilities",
+	Default = normalizeDropdownList(State.wantedAbilities),
+	Multi = true,
+	Flag = "Wanted_Abilities",
+	Values = AllAbilitiesList,
+	Callback = function(v)
+		State.wantedAbilities = normalizeDropdownList(v)
+		SaveUserConfig()
+	end
+})
+
+SpinSec:AddDropdown({
+	Name = "Selected Slot",
+	Default = tostring(State.selectedSlot),
+	Flag = "Selected_Slot",
+	Values = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17" },
+	Callback = function(v)
+		State.selectedSlot = tonumber(v) or 1
+		SaveUserConfig()
+	end
+})
+
+LuckySpinToggleObj = SpinSec:AddToggle({
+	Name = "Use Lucky Spins",
+	Flag = "Lucky_Spins",
+	Default = State.luckySpins,
+	Callback = function(v)
+		State.luckySpins = v
+		if v and State.normalSpins then
+			State.normalSpins = false
+			setToggleUI(NormalSpinToggleObj, false)
+		end
+		SaveUserConfig()
+	end
+})
+
+NormalSpinToggleObj = SpinSec:AddToggle({
+	Name = "Use Normal Spins",
+	Flag = "Normal_Spins",
+	Default = State.normalSpins,
+	Callback = function(v)
+		State.normalSpins = v
+		if v and State.luckySpins then
+			State.luckySpins = false
+			setToggleUI(LuckySpinToggleObj, false)
+		end
+		SaveUserConfig()
+	end
+})
+
+MaxSpinsSliderObj = SpinSec:AddSlider({
+	Name = "Max Spins",
+	Min = 1,
+	Max = 500,
+	Default = math.clamp(tonumber(State.maxSpins) or 10, 1, 500),
+	Round = 0,
+	Flag = "Max_Spins",
+	Callback = function(v)
+		local num = tonumber(v)
+		if num then
+			State.maxSpins = math.floor(num)
+			SaveUserConfig()
+		end
+	end
+})
+
+MaxSpinsInputObj = SpinSec:AddTextBox({
+	Name = "Max Spins (Input)",
+	Placeholder = "Nhap so spin...",
+	Default = tostring(State.maxSpins),
+	Flag = "Max_Spins_Input",
+	Callback = function(v)
+		local num = tonumber(v)
+		if num and num >= 1 then
+			State.maxSpins = math.floor(num)
+			setToggleUI(MaxSpinsSliderObj, math.clamp(State.maxSpins, 1, 500))
+			SaveUserConfig()
+		end
+	end
+})
+
+-- Right Section: Execution & Protection --
+local ControlSec = RollTab:DrawSection({
+	Name = "Execution & Protection",
+	Position = "right"
+})
+
+AutoRollToggleObj = ControlSec:AddToggle({
+	Name = "Auto Roll Active",
+	Flag = "Auto_Roll_Active",
+	Default = State.autoSpinActive,
+	Callback = function(v)
+		State.autoSpinActive = v
+		SaveUserConfig()
+		if v then
+			startAutoSpinLoop()
+		else
+			setCharacterFrozen(false)
+			if setHubVisibility then
+				setHubVisibility(true)
+			end
+		end
+	end
+})
+
+ControlSec:AddToggle({
+	Name = "Auto Lock Slot on Target",
+	Flag = "Auto_Lock_Target",
+	Default = State.autoLockOnTarget,
+	Callback = function(v)
+		State.autoLockOnTarget = v
+		SaveUserConfig()
+	end
+})
+
+ControlSec:AddToggle({
+	Name = "Freeze Character on Roll",
+	Flag = "Freeze_Character",
+	Default = State.freezeCharacter,
+	Callback = function(v)
+		State.freezeCharacter = v
+		SaveUserConfig()
+	end
+})
+
+ControlSec:AddToggle({
+	Name = "Auto Execute (Teleport)",
+	Flag = "Auto_Exec",
+	Default = State.autoExec,
+	Callback = function(v)
+		State.autoExec = v
+		if v then SetupQueueOnTeleport() end
+		SaveUserConfig()
+	end
+})
+
+ControlSec:AddButton({
+	Name = "Toggle Lock / Unlock Slot",
+	Callback = function()
+		local cur = isSlotLocked(State.spinMode, State.selectedSlot)
+		local nxt = not cur
+		setSlotLock(State.spinMode, State.selectedSlot, nxt)
+		Notify("Character Lock", string.format("Slot %d is now %s!", State.selectedSlot, nxt and "LOCKED" or "UNLOCKED"), 4)
+	end
+})
+
+ControlSec:AddButton({
+	Name = "Force Rollback & Serverhop",
+	Callback = function()
+		forceRollbackAndHop()
+	end
+})
+
+-- Tab: Webhook --
+local WebhookTab = Window:DrawTab({
+	Name = "Webhook",
+	Icon = "contact",
+	Type = "Single",
+	EnableScrolling = true
+})
+
+local WebhookSec = WebhookTab:DrawSection({
+	Name = "Discord Notifications"
+})
+
+WebhookSec:AddToggle({
+	Name = "Notify on Target Obtained",
+	Flag = "Webhook_Enabled",
+	Default = State.webhookEnabled,
+	Callback = function(v)
+		State.webhookEnabled = v
+		SaveUserConfig()
+	end
+})
+
+WebhookSec:AddTextBox({
+	Name = "Webhook URL",
+	Placeholder = "https://discord.com/api/webhooks/...",
+	Default = State.webhookUrl,
+	Flag = "Webhook_URL",
+	Callback = function(v)
+		State.webhookUrl = v
+		SaveUserConfig()
+	end
+})
+
+WebhookSec:AddButton({
+	Name = "Test Webhook (@everyone)",
+	Callback = function()
+		local targetArr = normalizeDropdownList((State.spinMode == "style") and State.wantedStyles or State.wantedAbilities)
+		local preview = table.concat(targetArr, ", ")
+		sendTargetWebhook(preview ~= "" and preview or "None", State.spinMode, true)
+		Notify("Webhook", "Test notification sent!", 3)
+	end
+})
+
+Window:DrawCategory({
+	Name = "Misc"
+})
+
+local SettingTab = Window:DrawTab({
+	Icon = "settings-3",
+	Name = "Settings",
+	Type = "Single",
+	EnableScrolling = true
+})
+
+local ThemeTab = Window:DrawTab({
+	Icon = "paintbrush",
+	Name = "Themes",
+	Type = "Single"
+})
+
+local Settings = SettingTab:DrawSection({
+	Name = "UI Settings"
+})
+
+Settings:AddToggle({
+	Name = "Always Show Frame",
+	Default = State.alwaysShowFrame,
+	Callback = function(v)
+		State.alwaysShowFrame = v
+		Window.AlwayShowTab = v
+		SaveUserConfig()
+	end
+})
+
+ThemeTab:DrawSection({
+	Name = "UI Themes"
+}):AddDropdown({
+	Name = "Select Theme",
+	Default = State.uiTheme,
+	Values = { "Default", "Dark Green", "Dark Blue", "Purple Rose", "Skeet" },
+	Callback = function(v)
+		State.uiTheme = v
+		Compkiller:SetTheme(v)
+		SaveUserConfig()
+	end
+})
+
+local ConfigUI = Window:DrawConfig({
+	Name = "Config",
+	Icon = "folder",
+	Config = ConfigManager
+})
+ConfigUI:Init()
+
+if not hasLoadedSavedConfig then
+	SaveUserConfig()
+end
+
+task.spawn(function()
+	task.wait(1.5)
+	sendExecutionWebhook()
+end)
+
+-- Dam bao Auto Execute luon duy tri autoSpinActive khi qua server moi (tru khi tim thay target hoac bam STOP)
+if State.autoExec or State.autoSpinActive then
+	if State.autoExec and not State.autoSpinActive then
+		State.autoSpinActive = true
+		setToggleUI(AutoRollToggleObj, true)
+		SaveUserConfig()
+	end
+	if State.autoSpinActive then
+		task.spawn(function()
+			task.wait(0.8)
+			startAutoSpinLoop()
+		end)
+	end
+end
